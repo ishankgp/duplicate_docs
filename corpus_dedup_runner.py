@@ -196,22 +196,13 @@ def run(args):
 
     exact_pairs = set()
     for norm, idxs in by_norm.items():
-        # cross-doc pairs only
+        # all pairs of identical sentences, both cross-document and within-document.
+        # (previously this emitted cross-document pairs only, which silently dropped
+        #  every repeated sentence confined to a single document)
         if len(idxs) < 2:
             continue
-        # group by doc
-        doc_groups = defaultdict(list)
-        for i in idxs:
-            doc_groups[all_items[i].doc_id].append(i)
-        docs = sorted(doc_groups.keys())
-        if len(docs) < 2:
-            continue
-        # make combinations across different docs
-        for da, db in combinations(docs, 2):
-            for ia in doc_groups[da]:
-                for ib in doc_groups[db]:
-                    a, b = (ia, ib) if ia < ib else (ib, ia)
-                    exact_pairs.add((a, b))
+        for a, b in combinations(sorted(idxs), 2):
+            exact_pairs.add((a, b))
 
     # 4) SimHash + LSH
     buckets = defaultdict(list)
@@ -248,7 +239,11 @@ def run(args):
             for i in range(n_sent):
                 A = all_items[i]
                 for j_idx, sim in zip(I[i][1:], D[i][1:]):
-                    if j_idx < 0: 
+                    # Slicing off I[i][0] only removes the self-hit when it ranks first.
+                    # With byte-identical sentences the cosine ties are arbitrarily
+                    # ordered, so the self-hit can land at rank >= 1 and survive the
+                    # slice. Exclude it explicitly.
+                    if j_idx < 0 or int(j_idx) == i:
                         continue
                     B = all_items[j_idx]
                     if sim >= args.embed_threshold_moderate:
